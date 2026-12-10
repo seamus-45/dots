@@ -1,25 +1,73 @@
 #!/bin/bash
-RATE=100K
 
-if [ ! -x /usr/bin/yt-dlp ];
-then
-    echo "Please install yt-dlp script"
+RATE=500K
+PROXY=http://127.0.0.1:1080
+TIMEOUT=60
+IMPERSONATE=firefox
+
+usage() {
+    cat <<EOF
+Usage: $0 [-r RATE] [-p PROXY|none] [-t TIMEOUT] [-i IMPERSONATE] URL [yt-dlp options]
+
+Options:
+  -r RATE         Download rate limit (default: $RATE)
+  -p [PROXY|none] Proxy URL (default: $PROXY)
+  -t TIMEOUT      Socket timeout in seconds (default: $TIMEOUT)
+  -i IMPERSONATE  Impersonate (default: $IMPERSONATE) 
+  -h              Show this help
+
+Example:
+  $0 -r 1M -p http://10.1.10.1:3131 -i chrome https://artist.bandcamp.com/album/foo
+  $0 -p none https://artist.bandcamp.com/album/foo
+EOF
     exit 1
+}
+
+while getopts ":r:p:t:i:h" opt; do
+    case $opt in
+        r) RATE="$OPTARG" ;;
+        p) PROXY="$OPTARG" ;;
+        t) TIMEOUT="$OPTARG" ;;
+        i) IMPERSONATE="$OPTARG" ;;
+        h) usage ;;
+        \?) echo "Invalid option: -$OPTARG" >&2; usage ;;
+        :)  echo "Option -$OPTARG requires an argument" >&2; usage ;;
+    esac
+done
+shift $((OPTIND - 1))
+
+command -v yt-dlp >/dev/null 2>&1 || { echo "Please install yt-dlp"; exit 1; }
+[ $# -ge 1 ] || usage
+
+URL="$1"
+shift
+EXTRA_OPTS=("$@")
+
+PROXY_ARGS=()
+if [ -n "$PROXY" ] && [ "$PROXY" != "none" ]; then
+    PROXY_ARGS=(--proxy "$PROXY")
 fi
 
-if [ $# -lt 1 ];
-then
-    echo "Usage: $0 playlist-url [yt-dlp options]"
-    exit 1
-fi
+COMMON_OPTS=(--socket-timeout "$TIMEOUT" --limit-rate "$RATE" --impersonate "$IMPERSONATE" "${PROXY_ARGS[@]}" "${EXTRA_OPTS[@]}")
 
-if $(echo "$1" | grep -q album);
-then
-    yt-dlp --limit-rate=$RATE $2 $3 $4 $5 -o "%(playlist_title)s/%(playlist_index)02d %(fulltitle)s.%(ext)s" "$1" && \
-    echo "Writing album cover..." && \
-    yt-dlp -q --max-downloads 1 --skip-download --write-thumbnail --proxy http://127.0.0.1:1080 -o "%(playlist_title)s/album" "$1"
+# Определяем тип: playlist (альбом) или одиночный трек
+JSON=$(yt-dlp "${COMMON_OPTS[@]}" \
+    --dump-single-json --no-warnings "$URL") || {
+    echo "Failed to fetch metadata for $URL" >&2
+    exit 1
+}
+
+if grep -q '"_type": *"playlist"' <<<"$JSON"; then
+    TEMPLATE="%(playlist_title)s/%(playlist_index)02d %(fulltitle)s.%(ext)s"
+    COVER_DIR="%(playlist_title)s"
 else
-    yt-dlp --limit-rate=$RATE $2 $3 $4 $5 -o "%(fulltitle)s/%(fulltitle)s.%(ext)s" "$1" && \
-    echo "Writing album cover..." && \
-    yt-dlp -q --max-downloads 1 --skip-download --write-thumbnail --proxy http://127.0.0.1:1080 -o "%(fulltitle)s/album" "$1"
+    TEMPLATE="%(fulltitle)s/%(fulltitle)s.%(ext)s"
+    COVER_DIR="%(fulltitle)s"
 fi
+
+yt-dlp "${COMMON_OPTS[@]}" \
+    -o "$TEMPLATE" "$URL" && \
+echo "Writing album cover..." && \
+yt-dlp "${COMMON_OPTS[@]}" \
+    -q --max-downloads 1 --skip-download \
+    --write-thumbnail -o "${COVER_DIR}/album" "$URL"
