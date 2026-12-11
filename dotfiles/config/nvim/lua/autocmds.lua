@@ -21,10 +21,12 @@ autocmd("TextYankPost", {
 })
 
 -- Don't auto commenting new lines
-autocmd("BufEnter", {
+autocmd("FileType", {
   desc = "Disable auto commenting on new line",
-  pattern = "",
-  command = "set fo-=c fo-=r fo-=o",
+  pattern = "*",
+  callback = function()
+    vim.opt_local.formatoptions:remove { "c", "r", "o" }
+  end,
 })
 
 autocmd("BufReadPost", {

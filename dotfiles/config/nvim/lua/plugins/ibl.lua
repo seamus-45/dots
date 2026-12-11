@@ -2,8 +2,8 @@ return {
   "lukas-reineke/indent-blankline.nvim",
   event = "User FilePost",
   opts = {
-    indent = { char = "│", highlight = "IblChar" },
-    scope = { char = "│", highlight = "IblScopeChar" },
+    indent = { char = "│", highlight = "IblIndent" },
+    scope = { char = "│", highlight = "IblScope" },
     exclude = { filetypes = { "nginx" } },
   },
   config = function(_, opts)
